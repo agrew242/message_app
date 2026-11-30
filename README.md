@@ -11,6 +11,8 @@ A private, end-to-end encrypted messenger for a small group of friends, in the s
 - Sign-up with single-use invite codes (or invite links); usernames, no phone numbers
 - 1:1 and group chats; add and remove people
 - Text, and photos (shrunk and stripped of location data before they're encrypted)
+- Reactions: long-press a message for ❤️ 😆 😮 😢 😡 👍 or any other emoji, one per person
+- GIFs and memes from KLIPY's search, on their own or as a reaction to a message (optional: needs a free KLIPY key)
 - Delivered and read receipts (read receipts can be turned off), typing indicators, unread counts
 - Live delivery over a WebSocket, and notifications that say only "New message"
 - Verifying friends by scanning QR codes or comparing a 60-digit safety number, with warnings if a key changes
@@ -38,14 +40,15 @@ cargo test --workspace     # core, session, relay rules, and end-to-end runs
 The end-to-end tests run real clients against a real relay:
 
 - `phase0_gate.rs`: three clients stay in sync through joining, a restart, key rotation, a commit race, a stale-epoch send and a removal. Afterwards, neither the relay's database nor the devices' saved state holds any message text.
-- `phase1_session.rs`: names, receipts, photos and typing. It also simulates lost replies, dropped connections and crashes partway through a Commit, then checks that everyone ends up in the same state.
+- `phase1_session.rs`: names, receipts, photos, typing, reactions and GIFs. It also simulates lost replies, dropped connections and crashes partway through a Commit, then checks that everyone ends up in the same state.
 - `relay_rules.rs`: the relay's ordering, access and retention rules over raw HTTP.
 
 CI (`.github/workflows/ci.yml`) also does the following:
 
 - Builds the WebAssembly core and runs `crates/wasm/smoke.mjs`.
 - Builds the Flutter app and runs its widget tests.
-- Runs `app/web_tests/run.mjs` in headless Chrome: the encrypted storage and PIN lock, then two people in two browser profiles going through the real app (sign-up, invite, chat, reply). It also checks that nothing trips the Content-Security-Policy.
+- Runs `app/web_tests/run.mjs` in headless Chrome: the encrypted storage and PIN lock, then two people in two browser profiles going through the real app (sign-up, invite, chat, reply, a long-press reaction, a GIF from a stand-in for KLIPY). It also checks that nothing trips the Content-Security-Policy.
+- On request ("Run workflow" with "screenshots" ticked), takes screenshots of the real app at iPhone size with `app/web_tests/screenshots.mjs`.
 - Builds the relay's container.
 
 To run the browser tests locally, you need Chrome, the `wasm32-unknown-unknown` Rust target, `wasm-bindgen-cli` and Flutter. Follow the same steps as the `web` job in `ci.yml`.
@@ -84,5 +87,6 @@ $M --dir alice verify <bob's code>
 - **Login** is a random bearer token per device (stored hashed). The planned signed-challenge login, and rate limiting, come later.
 - **One device per person** for now. Linking devices and encrypted backups are Phase 4.
 - **History** is saved as one encrypted blob per change, which is fine for a friend group's volume but should become per-message storage later.
-- **Fonts:** Flutter loads its default font from Google Fonts, so Google sees when the app starts (never what's in it).
+- **Fonts:** Flutter loads its default font from Google Fonts, so Google sees when the app starts (never what's in it). The same goes for emoji, which come from Google's emoji font.
+- **GIFs come from KLIPY.** Their terms require every phone to load a GIF straight from their servers, so a GIF message carries KLIPY's link rather than an encrypted copy. KLIPY sees searches and which GIFs each person loads, but never messages. The app loads GIFs from KLIPY's media servers only, so a message can't make anyone's phone fetch another address.
 - **Trust in members:** a member's app reports who it added or removed. A malicious member could confuse delivery, but can't read anything they shouldn't.

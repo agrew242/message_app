@@ -5,8 +5,9 @@ name: Publish the web app
 # every push to main, or by hand from the Actions tab.
 #
 # Repository variables (Settings > Secrets and variables > Actions):
-#   RELAY_URL  required, e.g. https://relay.example.com
-#   BASE_HREF  only without a custom domain: /message_app/
+#   RELAY_URL      required, e.g. https://relay.example.com
+#   BASE_HREF      only without a custom domain: /message_app/
+#   KLIPY_APP_KEY  optional: turns on GIF and meme search (klipy.com/developers)
 
 on:
   push:
@@ -70,8 +71,9 @@ jobs:
         env:
           RELAY_URL: ${{ vars.RELAY_URL }}
           BASE_HREF: ${{ vars.BASE_HREF || '/' }}
+          KLIPY_APP_KEY: ${{ vars.KLIPY_APP_KEY }}
         run: |
-          printf '{ "relay": "%s" }\n' "$RELAY_URL" > web/config.json
+          jq -n --arg relay "$RELAY_URL" --arg klipy "$KLIPY_APP_KEY" '{relay: $relay, klipy: $klipy}' > web/config.json
           flutter pub get
           flutter build web --release --base-href "$BASE_HREF"
           # A list of every published file's SHA-256, so anyone can check

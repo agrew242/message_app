@@ -694,3 +694,208 @@ fn events_become_notices_in_history() {
     let events = receive(&mut bob, &out);
     assert!(bob.notice_for(&events[0]).is_none());
 }
+
+fn reaction(to: &str, emoji: Option<&str>) -> Body {
+    Body::Reaction {
+        to: to.to_owned(),
+        emoji: emoji.map(str::to_owned),
+    }
+}
+
+fn reactions_on(e: &Engine, chat: &str, id: &str) -> Vec<(String, String)> {
+    let m = e.history(chat).into_iter().find(|m| m.id == id).unwrap();
+    m.reactions.into_iter().map(|r| (r.by, r.emoji)).collect()
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+#[test]
+fn reactions_are_one_per_person_and_can_change_or_go() {
+    let mut alice = device("alice", "a1");
+    let mut bob = device("bob", "b1");
+    let chat = pair(&mut alice, &mut bob);
+    let (hi, out) = send(&mut alice, &chat, text("hi"));
+    receive(&mut bob, &out);
+
+    // Bob reacts. It's silent, and on both phones it sits on the message.
+    let draft = bob.new_reaction_draft(&chat, &hi.id, Some("❤️"), NOW).unwrap();
+    let out = bob.encrypt(&chat, &draft).unwrap();
+    assert!(out.silent);
+    assert_eq!(bob.record_sent(&chat, &draft).unwrap(), None);
+    assert_eq!(reactions_on(&bob, &chat, &hi.id), pairs(&[("bob", "❤️")]));
+    let events = receive(&mut alice, &out);
+    assert_eq!(
+        events,
+        vec![Event::Reaction {
+            chat_id: chat.clone(),
+            message_id: hi.id.clone(),
+            by: "bob".into(),
+            emoji: Some("❤️".into()),
+        }]
+    );
+    assert_eq!(reactions_on(&alice, &chat, &hi.id), pairs(&[("bob", "❤️")]));
+
+    // A new one replaces the old: one per person.
+    let (_, out) = send(&mut bob, &chat, reaction(&hi.id, Some("😆")));
+    receive(&mut alice, &out);
+    assert_eq!(reactions_on(&alice, &chat, &hi.id), pairs(&[("bob", "😆")]));
+
+    // Alice can react to her own message too.
+    let (_, out) = send(&mut alice, &chat, reaction(&hi.id, Some("👍🏽")));
+    receive(&mut bob, &out);
+    let both = pairs(&[("bob", "😆"), ("alice", "👍🏽")]);
+    assert_eq!(reactions_on(&alice, &chat, &hi.id), both);
+    assert_eq!(reactions_on(&bob, &chat, &hi.id), both);
+
+    // Taking it back.
+    let (_, out) = send(&mut bob, &chat, reaction(&hi.id, None));
+    receive(&mut alice, &out);
+    assert_eq!(reactions_on(&alice, &chat, &hi.id), pairs(&[("alice", "👍🏽")]));
+
+    // Reactions aren't messages: nothing new to read or show in the list.
+    assert_eq!(alice.history(&chat).len(), 1);
+    assert_eq!(bob.unread_count(&chat), 1);
+    assert_eq!(alice.last_message(&chat).unwrap().id, hi.id);
+
+    // They're kept with everything else.
+    let restored = Engine::import_state(&alice.export_state().unwrap()).unwrap();
+    assert_eq!(reactions_on(&restored, &chat, &hi.id), pairs(&[("alice", "👍🏽")]));
+}
+
+#[test]
+fn reactions_must_be_one_emoji_on_a_real_message() {
+    let mut alice = device("alice", "a1");
+    let mut bob = device("bob", "b1");
+    let chat = pair(&mut alice, &mut bob);
+    let (hi, out) = send(&mut alice, &chat, text("hi"));
+    receive(&mut bob, &out);
+
+    for good in ["👍", "❤️", "👍🏽", "👨‍👩‍👧‍👦", "🇨🇦", "1️⃣"] {
+        assert!(valid_reaction(good), "{good} should be allowed");
+    }
+    for bad in ["", "lol", "❤️ ❤️", "❤️\n", &"😀".repeat(9)] {
+        assert!(!valid_reaction(bad), "{bad:?} should be refused");
+        assert!(matches!(
+            bob.new_reaction_draft(&chat, &hi.id, Some(bad), NOW),
+            Err(CoreError::Invalid(_))
+        ));
+    }
+    // Only messages in this chat; notices can't be reacted to.
+    assert!(bob.new_reaction_draft(&chat, "00ff", Some("👍"), NOW).is_err());
+    let notice = bob.history(&chat).into_iter().find(|m| m.notice.is_some());
+    if let Some(n) = notice {
+        assert!(bob.new_reaction_draft(&chat, &n.id, Some("👍"), NOW).is_err());
+    }
+
+    // A reaction that skipped those checks is ignored when it arrives.
+    let before = alice.history(&chat);
+    for body in [
+        reaction(&hi.id, Some("lol")),
+        reaction("not-an-id", Some("👍")),
+        reaction("00ff", Some("👍")),
+    ] {
+        let (_, out) = send(&mut bob, &chat, body);
+        assert_eq!(receive(&mut alice, &out), Vec::new());
+    }
+    assert_eq!(alice.history(&chat), before);
+}
+
+fn gif(url: &str) -> Gif {
+    Gif {
+        url: url.to_owned(),
+        width: 300,
+        height: 200,
+        title: Some("Thumbs up".into()),
+    }
+}
+
+#[test]
+fn gifs_only_point_at_klipy() {
+    for good in [
+        "https://static.klipy.com/ii/935d7ab9/14/af/um0L4dFH.gif",
+        "https://static1.klipy.com/ii/abc/x.webp?a=1&b=2",
+        "https://static2.klipy.com/x.png",
+    ] {
+        assert!(gif(good).check().is_ok(), "{good} should be allowed");
+    }
+    for bad in [
+        "http://static.klipy.com/x.gif",
+        "https://evil.example/x.gif",
+        "https://evil.example/static.klipy.com/x.gif",
+        "https://static.klipy.com.evil.example/x.gif",
+        "https://static.klipy.com@evil.example/x.gif",
+        "https://static.klipy.com:8443/x.gif",
+        "https://static.klipy.com",
+        "https://static.klipy.com/x y.gif",
+        "https://static.klipy.com\\@evil.example/x.gif",
+        "javascript:alert(1)//static.klipy.com/",
+    ] {
+        assert!(gif(bad).check().is_err(), "{bad} should be refused");
+    }
+    let long = format!("https://static.klipy.com/{}", "a".repeat(1100));
+    assert!(gif(&long).check().is_err());
+    let mut wide = gif("https://static.klipy.com/x.gif");
+    wide.width = 5000;
+    assert!(wide.check().is_err());
+    let mut flat = gif("https://static.klipy.com/x.gif");
+    flat.height = 0;
+    assert!(flat.check().is_err());
+    let mut wordy = gif("https://static.klipy.com/x.gif");
+    wordy.title = Some("x".repeat(201));
+    assert!(wordy.check().is_err());
+}
+
+#[test]
+fn gifs_arrive_as_messages_and_can_answer_one() {
+    let mut alice = device("alice", "a1");
+    let mut bob = device("bob", "b1");
+    let chat = pair(&mut alice, &mut bob);
+    let (hi, out) = send(&mut alice, &chat, text("hi"));
+    receive(&mut bob, &out);
+
+    let ok = gif("https://static.klipy.com/ii/abc/thumbs.webp");
+    let draft = bob.new_gif_draft(&chat, ok.clone(), Some(&hi.id), NOW).unwrap();
+    let out = bob.encrypt(&chat, &draft).unwrap();
+    assert!(!out.silent);
+    let mine = bob.record_sent(&chat, &draft).unwrap().unwrap();
+    assert_eq!(mine.gif.as_ref(), Some(&ok));
+    let got = only_message(receive(&mut alice, &out));
+    assert_eq!(got.gif, Some(ok.clone()));
+    assert_eq!(got.reply_to.as_deref(), Some(hi.id.as_str()));
+    assert_eq!(got.body, "");
+    assert_eq!(alice.unread_count(&chat), 1);
+
+    // Checked before sending: KLIPY's servers only, real messages only.
+    assert!(matches!(
+        bob.new_gif_draft(&chat, gif("https://evil.example/x.gif"), None, NOW),
+        Err(CoreError::Invalid(_))
+    ));
+    assert!(bob.new_gif_draft(&chat, ok.clone(), Some("00ff"), NOW).is_err());
+
+    // And again when they arrive: a GIF from anywhere else is refused...
+    let (_, out) = send(
+        &mut bob,
+        &chat,
+        Body::Gif {
+            gif: gif("https://tracker.example/pixel.gif"),
+            reply_to: None,
+        },
+    );
+    assert!(matches!(
+        alice.handle_group_message(&chat, &out.ciphertext),
+        Err(CoreError::Malformed(_))
+    ));
+    // ...and a reply to something that isn't a message id just loses the link.
+    let (_, out) = send(
+        &mut bob,
+        &chat,
+        Body::Gif {
+            gif: ok,
+            reply_to: Some("<script>".into()),
+        },
+    );
+    assert_eq!(only_message(receive(&mut alice, &out)).reply_to, None);
+    assert_eq!(alice.history(&chat).iter().filter(|m| m.gif.is_some()).count(), 2);
+}

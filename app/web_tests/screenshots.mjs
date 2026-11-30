@@ -24,11 +24,13 @@ import {
   GLUE_PAGE,
   activate,
   axFind,
+  button,
   chromePath,
   field,
   glue,
   invoke,
   listen,
+  longPress,
   ok,
   press,
   serve,
@@ -128,7 +130,8 @@ async function scenario(browser, mode) {
   const extra = { '/glue.html': GLUE_PAGE };
   const { server, base } = await serve(resolve(buildDir), extra);
   const { relay, url, invite } = await startRelay(resolve(relayBin), dir, base);
-  extra['/config.json'] = JSON.stringify({ relay: url });
+  // A KLIPY key turns on the GIF button. Nothing here searches, so it's never used.
+  extra['/config.json'] = JSON.stringify({ relay: url, klipy: 'screenshots' });
   const contexts = [];
   let a = null;
   const snap = async (shot) => {
@@ -181,6 +184,13 @@ async function scenario(browser, mode) {
       await press(a, 'Send');
       await shows(a, text);
     };
+    /** A friend reacts to the message saying `text`. */
+    const reactFrom = async (page, chat, text, emoji) => {
+      const history = JSON.parse(await invoke(page, 'history', chat));
+      const target = history.find((m) => m.body === text);
+      if (!target) throw new Error(`no message "${text}" to react to`);
+      await invoke(page, 'react', chat, target.id, emoji);
+    };
 
     // Alex starts a chat with Jordan.
     await press(a, 'New chat');
@@ -213,6 +223,16 @@ async function scenario(browser, mode) {
     await waitForEvent(j, 'message', 'See you Friday');
     await invoke(j, 'markRead', chat);
     await shows(a, 'Seen');
+    await reactFrom(j, chat, 'See you Friday', '❤️');
+    await shows(a, '1 reaction');
+
+    // Alex long-presses Jordan's message and reacts.
+    const { handle: dessert } = await shows(a, "Perfect, I'll bring dessert");
+    await longPress(a, dessert);
+    await button(a, 'React with 😆'); // the menu is up
+    await snap('2a-react-menu');
+    await press(a, 'React with 😆');
+    await axFind(a, (n) => words(n).includes('1 reaction: 😆'), 'Alex\'s reaction');
     await j.evaluate((c) => window.messengerWeb.sendTyping(c), chat);
     await shows(a, '•••');
     await snap('2-chat');
@@ -250,10 +270,15 @@ async function scenario(browser, mode) {
     await field(a, 'Message');
     const plan = 'Doors open at 7. Bring a jacket, we might sit outside';
     await fromAlex(plan);
-    for (const friend of [j, s]) {
+    for (const [friend, emoji] of [
+      [j, '❤️'],
+      [s, '👍'],
+    ]) {
       await waitForEvent(friend, 'message', plan);
       await invoke(friend, 'markRead', group);
+      await reactFrom(friend, group, plan, emoji);
     }
+    await shows(a, '2 reactions');
     await axFind(
       a,
       (n) => words(n).includes('Seen by') && words(n).includes('Jordan') && words(n).includes('Sam'),

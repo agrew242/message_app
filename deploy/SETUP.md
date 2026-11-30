@@ -77,6 +77,19 @@ In the repository on github.com:
 5. Open `https://chat.yourdomain.com`. You should see "Welcome to Messenger".
 
 <details>
+<summary>Optional: GIFs and memes</summary>
+
+GIF and meme search comes from KLIPY. Without a key, the app simply has no GIF button.
+
+1. Sign up at [klipy.com/developers](https://klipy.com/developers), create an app, and copy its API key. A test key works straight away (about 100 searches an hour); ask KLIPY for a production key, which is free, when your friends start using it.
+2. **Settings → Secrets and variables → Actions → Variables → New repository variable:** name `KLIPY_APP_KEY`, value your key. The key ends up in the published app, which is how KLIPY expects it to be used.
+3. Run **Actions → Publish the web app** again.
+
+KLIPY sees what people search, and every phone loads the GIFs it shows straight from KLIPY (their terms require it), so KLIPY also sees who views which GIF. It never sees messages.
+
+</details>
+
+<details>
 <summary>No domain for the app? Use the github.io address instead</summary>
 
 Skip the custom domain, add a second variable `BASE_HREF` = `/message_app/`, and the app lives at `https://agrew242.github.io/message_app/`. On the server, set `APP_ORIGIN=https://agrew242.github.io` in `.env` and run `docker compose up -d`. Any other GitHub Pages site under that same address would share the app's browser storage, so a domain of your own is better.

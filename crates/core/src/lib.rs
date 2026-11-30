@@ -75,6 +75,10 @@ pub enum CoreError {
     IdentityChanged(String),
     #[error("malformed message: {0}")]
     Malformed(String),
+    /// Bad input from this device's own app, such as an unknown message to
+    /// react to.
+    #[error("{0}")]
+    Invalid(String),
     #[error("attachment failed its integrity check")]
     AttachmentTampered,
     #[error("MLS error: {0}")]
@@ -155,14 +159,100 @@ pub enum Body {
     Profile {
         display_name: String,
     },
+    /// A GIF or meme from KLIPY. KLIPY's terms require loading it from their
+    /// servers, so only its address travels, never the image.
+    Gif {
+        gif: Gif,
+        /// The message this answers, when sent as a reaction to one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_to: Option<String>,
+    },
+    /// "I react to message `to` with this emoji", or with no emoji, "I take
+    /// my reaction back". One reaction per person per message.
+    Reaction {
+        to: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        emoji: Option<String>,
+    },
 }
 
 impl Body {
-    /// Text and photos show up in history and wake people up; receipts and
-    /// profile updates don't.
+    /// Text, photos and GIFs show up in history and wake people up;
+    /// receipts, profile updates and reactions don't.
     pub fn is_visible(&self) -> bool {
-        matches!(self, Body::Text { .. } | Body::Image { .. })
+        matches!(self, Body::Text { .. } | Body::Image { .. } | Body::Gif { .. })
     }
+}
+
+/// The hosts KLIPY serves GIFs and memes from. A GIF message may only point
+/// here, so nobody can make everyone's phone load an address of their
+/// choosing (and so learn where they are).
+pub const GIF_HOSTS: [&str; 3] = ["static.klipy.com", "static1.klipy.com", "static2.klipy.com"];
+
+/// A GIF or meme on KLIPY's servers.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Gif {
+    /// The media URL exactly as KLIPY's API returned it.
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+    /// What it shows, for screen readers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+impl Gif {
+    /// Whether this is safe to show: an https address on one of KLIPY's
+    /// media hosts, a sensible size and a short title.
+    pub fn check(&self) -> Result<()> {
+        let bad = |why: &str| Err(CoreError::Invalid(format!("not a usable GIF: {why}")));
+        let url = &self.url;
+        if url.len() > 1024
+            || !url
+                .bytes()
+                .all(|b| b.is_ascii_graphic() && !b"\\\"<>`{}|^".contains(&b))
+        {
+            return bad("its address has characters a KLIPY address doesn't");
+        }
+        let host = url
+            .strip_prefix("https://")
+            .and_then(|rest| rest.split_once('/'))
+            .map(|(host, _)| host);
+        if !host.is_some_and(|h| GIF_HOSTS.contains(&h)) {
+            return bad("it isn't on KLIPY's media servers");
+        }
+        if !(1..=4096).contains(&self.width) || !(1..=4096).contains(&self.height) {
+            return bad("its size is out of range");
+        }
+        if self.title.as_ref().is_some_and(|t| t.chars().count() > 200) {
+            return bad("its title is too long");
+        }
+        Ok(())
+    }
+}
+
+/// Whether `emoji` can be a reaction: one emoji with its modifiers (skin
+/// tone, joiners, variation selectors), so short, without spaces or control
+/// characters, and not plain ASCII text.
+pub fn valid_reaction(emoji: &str) -> bool {
+    !emoji.is_empty()
+        && emoji.len() <= 32
+        && !emoji.chars().any(|c| c.is_whitespace() || c.is_control())
+        && !emoji.is_ascii()
+}
+
+/// Message ids are random hex. Anything else in `reply_to` or a reaction's
+/// target can't refer to a message.
+fn valid_message_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Someone's reaction to a message.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Reaction {
+    /// Their username: reactions are per person, whichever device they used.
+    pub by: String,
+    pub emoji: String,
 }
 
 /// Something that happened in a chat, shown as a grey line in its history.
@@ -218,6 +308,15 @@ pub struct ChatMessage {
     /// Set for notices; `sender` is then whoever caused it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<Notice>,
+    /// A GIF or meme, shown from KLIPY's servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gif: Option<Gif>,
+    /// The message this one answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+    /// People's reactions, at most one each, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<Reaction>,
 }
 
 /// Someone this device has seen in a chat, with their pinned identity key.
@@ -294,6 +393,15 @@ pub enum Event {
     NotYourDevice {
         chat_id: String,
         member: String,
+    },
+    /// Someone reacted to a message, changed their reaction, or took it back
+    /// (`emoji` is then `None`).
+    Reaction {
+        chat_id: String,
+        message_id: String,
+        /// Their username.
+        by: String,
+        emoji: Option<String>,
     },
     /// Mail that couldn't be processed. It is dropped, never retried forever.
     Dropped {
@@ -1006,6 +1114,72 @@ impl Engine {
         self.new_draft(Body::Text { text: text.to_owned() }, now_ms)
     }
 
+    /// A reaction to message `to` in this chat, or with `emoji` `None`,
+    /// taking ours back.
+    pub fn new_reaction_draft(&self, chat_id: &str, to: &str, emoji: Option<&str>, now_ms: i64) -> Result<Draft> {
+        if let Some(e) = emoji {
+            if !valid_reaction(e) {
+                return Err(CoreError::Invalid("a reaction is a single emoji".into()));
+            }
+        }
+        self.reactable(chat_id, to)?;
+        self.new_draft(
+            Body::Reaction {
+                to: to.to_owned(),
+                emoji: emoji.map(str::to_owned),
+            },
+            now_ms,
+        )
+    }
+
+    /// A GIF or meme from KLIPY, optionally answering message `reply_to`.
+    pub fn new_gif_draft(&self, chat_id: &str, gif: Gif, reply_to: Option<&str>, now_ms: i64) -> Result<Draft> {
+        gif.check()?;
+        if let Some(id) = reply_to {
+            self.reactable(chat_id, id)?;
+        }
+        self.new_draft(
+            Body::Gif {
+                gif,
+                reply_to: reply_to.map(str::to_owned),
+            },
+            now_ms,
+        )
+    }
+
+    /// Checks `id` is a message (not a notice) in this chat.
+    fn reactable(&self, chat_id: &str, id: &str) -> Result<()> {
+        if self
+            .messages
+            .iter()
+            .any(|m| m.chat_id == chat_id && m.id == id && m.notice.is_none())
+        {
+            Ok(())
+        } else {
+            Err(CoreError::Invalid("that message isn't in this chat".into()))
+        }
+    }
+
+    /// Sets `username`'s reaction to message `to`, replacing any earlier
+    /// one, or removes it. False if there's no such message.
+    fn apply_reaction(&mut self, chat_id: &str, username: &str, to: &str, emoji: Option<&str>) -> bool {
+        let Some(m) = self
+            .messages
+            .iter_mut()
+            .find(|m| m.chat_id == chat_id && m.id == to && m.notice.is_none())
+        else {
+            return false;
+        };
+        m.reactions.retain(|r| r.by != username);
+        if let Some(e) = emoji {
+            m.reactions.push(Reaction {
+                by: username.to_owned(),
+                emoji: e.to_owned(),
+            });
+        }
+        true
+    }
+
     /// Encrypts a draft for the chat's current epoch.
     pub fn encrypt(&mut self, chat_id: &str, draft: &Draft) -> Result<OutgoingMessage> {
         let payload = serde_json::to_vec(&Payload {
@@ -1034,12 +1208,24 @@ impl Engine {
         })
     }
 
-    /// The relay accepted the message. Text and photos go into local
-    /// history; returns the history entry if there is one.
+    /// The relay accepted the message. Text, photos and GIFs go into local
+    /// history, and a reaction onto its message; returns the new history
+    /// entry if there is one.
     pub fn record_sent(&mut self, chat_id: &str, draft: &Draft) -> Result<Option<ChatMessage>> {
-        let (body, attachment) = match &draft.body {
-            Body::Text { text } => (text.clone(), None),
-            Body::Image { attachment, caption } => (caption.clone().unwrap_or_default(), Some(attachment.clone())),
+        let (body, attachment, gif, reply_to) = match &draft.body {
+            Body::Text { text } => (text.clone(), None, None, None),
+            Body::Image { attachment, caption } => (
+                caption.clone().unwrap_or_default(),
+                Some(attachment.clone()),
+                None,
+                None,
+            ),
+            Body::Gif { gif, reply_to } => (String::new(), None, Some(gif.clone()), reply_to.clone()),
+            Body::Reaction { to, emoji } => {
+                let me = self.profile.username.clone();
+                self.apply_reaction(chat_id, &me, to, emoji.as_deref());
+                return Ok(None);
+            }
             Body::Receipt { .. } | Body::Profile { .. } => return Ok(None),
         };
         let msg = ChatMessage {
@@ -1054,6 +1240,9 @@ impl Engine {
             read_by: Vec::new(),
             read: true,
             notice: None,
+            gif,
+            reply_to,
+            reactions: Vec::new(),
         };
         if !self.has_message(chat_id, &msg.id) {
             self.messages.push(msg.clone());
@@ -1096,6 +1285,9 @@ impl Engine {
             read_by: Vec::new(),
             read: true,
             notice: Some(notice),
+            gif: None,
+            reply_to: None,
+            reactions: Vec::new(),
         };
         self.messages.push(msg.clone());
         Ok(msg)
@@ -1419,13 +1611,23 @@ impl Engine {
 
     fn apply_payload(&mut self, chat_id: &str, sender: String, payload: Payload) -> Result<Vec<Event>> {
         match payload.body {
-            Body::Text { .. } | Body::Image { .. } => {
+            Body::Text { .. } | Body::Image { .. } | Body::Gif { .. } => {
                 if self.has_message(chat_id, &payload.id) {
                     return Ok(Vec::new());
                 }
-                let (body, attachment) = match payload.body {
-                    Body::Text { text } => (text, None),
-                    Body::Image { attachment, caption } => (caption.unwrap_or_default(), Some(attachment)),
+                let (body, attachment, gif, reply_to) = match payload.body {
+                    Body::Text { text } => (text, None, None, None),
+                    Body::Image { attachment, caption } => (caption.unwrap_or_default(), Some(attachment), None, None),
+                    Body::Gif { gif, reply_to } => {
+                        // Never let a message point anyone's phone elsewhere.
+                        gif.check().map_err(|e| CoreError::Malformed(e.to_string()))?;
+                        (
+                            String::new(),
+                            None,
+                            Some(gif),
+                            reply_to.filter(|id| valid_message_id(id)),
+                        )
+                    }
                     _ => unreachable!("matched above"),
                 };
                 let msg = ChatMessage {
@@ -1440,9 +1642,29 @@ impl Engine {
                     read_by: Vec::new(),
                     read: false,
                     notice: None,
+                    gif,
+                    reply_to,
+                    reactions: Vec::new(),
                 };
                 self.messages.push(msg.clone());
                 Ok(vec![Event::Message(msg)])
+            }
+            Body::Reaction { to, emoji } => {
+                // A bad emoji or an unknown message is quietly ignored: there's
+                // nothing in it worth a warning.
+                if emoji.as_deref().is_some_and(|e| !valid_reaction(e)) || !valid_message_id(&to) {
+                    return Ok(Vec::new());
+                }
+                let by = username_of(&sender).to_owned();
+                if !self.apply_reaction(chat_id, &by, &to, emoji.as_deref()) {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![Event::Reaction {
+                    chat_id: chat_id.to_owned(),
+                    message_id: to,
+                    by,
+                    emoji,
+                }])
             }
             Body::Receipt { status, ids } => {
                 for m in self

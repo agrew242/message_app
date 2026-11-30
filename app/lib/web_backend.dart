@@ -27,6 +27,7 @@ extension type _Glue._(JSObject _) implements JSObject {
   external void syncNow();
   external JSPromise<JSString> sendPhoto(JSString chatId);
   external JSPromise<JSString> photoUrl(JSString attachmentJson);
+  external JSPromise<JSString> gifSearch(JSString kind, JSString query, JSNumber page);
   external JSPromise<JSString> scanQr();
   external JSPromise<JSString> pushStatus();
   external JSPromise<JSString> enablePush();
@@ -151,6 +152,18 @@ class WebBackend implements Backend {
   @override
   Future<ChatMessage> sendText(String chatId, String text) async =>
       ChatMessage.fromJson(await _invokeJson('sendText', [chatId, text]) as Map<String, dynamic>);
+
+  @override
+  Future<void> react(String chatId, String messageId, String? emoji) =>
+      _invoke('react', [chatId, messageId, emoji ?? '']);
+
+  @override
+  Future<ChatMessage> sendGif(String chatId, Gif gif, {String? replyTo}) async => ChatMessage.fromJson(
+      await _invokeJson('sendGif', [chatId, jsonEncode(gif.toJson()), replyTo ?? '']) as Map<String, dynamic>);
+
+  @override
+  Future<GifPage> searchGifs(GifKind kind, String query, int page) async => GifPage.fromJson(
+      await _unwrap(_glueOrThrow.gifSearch(kind.name.toJS, query.toJS, page.toJS)) as Map<String, dynamic>);
 
   @override
   Future<ChatMessage?> sendPhoto(String chatId) async {

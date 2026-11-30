@@ -18,10 +18,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use messenger_core::Draft;
 use messenger_core::OutgoingCommit;
 pub use messenger_core::{
-    device_of, open_attachment, username_of, Attachment, Body, ChatInfo, ChatMessage, Contact, CoreError, Engine,
-    Event, Notice, ReceiptStatus, VerifyOutcome,
+    device_of, open_attachment, username_of, valid_reaction, Attachment, Body, ChatInfo, ChatMessage, Contact,
+    CoreError, Engine, Event, Gif, Notice, Reaction, ReceiptStatus, VerifyOutcome, GIF_HOSTS,
 };
 use messenger_protocol::*;
 pub use messenger_protocol::{PushSubscription, PushSubscriptionKeys};
@@ -739,8 +740,12 @@ impl<P: Platform> Session<P> {
     pub async fn send(&mut self, chat_id: &str, body: Body) -> Result<Option<ChatMessage>> {
         self.settle().await?;
         let draft = self.engine.new_draft(body, self.platform.now_ms())?;
+        self.send_draft(chat_id, &draft).await
+    }
+
+    async fn send_draft(&mut self, chat_id: &str, draft: &Draft) -> Result<Option<ChatMessage>> {
         for _ in 0..MAX_EPOCH_RETRIES {
-            let out = self.engine.encrypt(chat_id, &draft)?;
+            let out = self.engine.encrypt(chat_id, draft)?;
             // The ratchet moved: save before the ciphertext leaves.
             self.save().await?;
             let req = SendMessageRequest {
@@ -753,7 +758,7 @@ impl<P: Platform> Session<P> {
                 .await
             {
                 Ok(_) => {
-                    let msg = self.engine.record_sent(chat_id, &draft)?;
+                    let msg = self.engine.record_sent(chat_id, draft)?;
                     self.save().await?;
                     return Ok(msg);
                 }
@@ -771,6 +776,29 @@ impl<P: Platform> Session<P> {
         self.send(chat_id, Body::Text { text: text.to_owned() })
             .await?
             .ok_or_else(|| invalid("text wasn't recorded"))
+    }
+
+    /// Reacts to a message with an emoji, or takes the reaction back with
+    /// `None`. One per person per message: a new one replaces the old.
+    /// Reactions don't wake anyone's phone.
+    pub async fn react(&mut self, chat_id: &str, message_id: &str, emoji: Option<&str>) -> Result<()> {
+        self.settle().await?;
+        let draft = self
+            .engine
+            .new_reaction_draft(chat_id, message_id, emoji, self.platform.now_ms())?;
+        self.send_draft(chat_id, &draft).await?;
+        Ok(())
+    }
+
+    /// Sends a GIF or meme from KLIPY, optionally answering a message.
+    pub async fn send_gif(&mut self, chat_id: &str, gif: Gif, reply_to: Option<&str>) -> Result<ChatMessage> {
+        self.settle().await?;
+        let draft = self
+            .engine
+            .new_gif_draft(chat_id, gif, reply_to, self.platform.now_ms())?;
+        self.send_draft(chat_id, &draft)
+            .await?
+            .ok_or_else(|| invalid("the GIF wasn't recorded"))
     }
 
     /// Encrypts a photo, uploads it, and sends the key in a message.

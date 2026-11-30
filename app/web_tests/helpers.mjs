@@ -187,6 +187,24 @@ export async function activate(page, handle) {
   else await handle.click();
 }
 
+/** Holds a finger (or the mouse button) on an element, as for a long press. */
+export async function longPress(page, handle, ms = 800) {
+  const box = await handle.boundingBox();
+  if (!box) throw new Error('nothing to long-press: the element has no box');
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  if (page.viewport()?.hasTouch) {
+    await page.touchscreen.touchStart(x, y);
+    await sleep(ms);
+    await page.touchscreen.touchEnd();
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await sleep(ms);
+    await page.mouse.up();
+  }
+}
+
 /** A button by its exact name, else one whose name starts with it. */
 export async function button(page, label) {
   try {

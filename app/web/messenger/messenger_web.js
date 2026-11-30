@@ -2,9 +2,10 @@
 // WebAssembly). Dart calls `window.messengerWeb`; everything it gets back is
 // a JSON string, an "envelope": {ok: true, value} or {ok: false, kind,
 // message}. Long-running parts of the web platform live here too: encrypted
-// storage, the live connection, photos, the QR scanner and push.
+// storage, the live connection, photos, GIF search, the QR scanner and push.
 
 import init, { Messenger } from '../pkg/messenger_wasm.js';
+import { searchGifs } from './gifs.js';
 import { Live } from './live.js';
 import { pickImageFile, preparePhoto } from './photos.js';
 import { scanQrCode } from './qr.js';
@@ -27,6 +28,8 @@ const CALLABLE = new Set([
   'rotateKeys',
   'forgetChat',
   'sendText',
+  'sendGif',
+  'react',
   'markRead',
   'setDisplayName',
   'setReadReceipts',
@@ -39,6 +42,7 @@ let messenger = null;
 let store = null;
 let live = null;
 let started = null;
+let config = {};
 const listeners = [];
 const photoUrls = new Map();
 
@@ -154,8 +158,15 @@ function begin(m) {
 }
 
 async function startOnce() {
-  const config = await readConfig();
-  const info = { state: 'new', relay: config.relay ?? '', ios: isIOS(), standalone: isStandalone(), push: pushSupported() };
+  config = await readConfig();
+  const info = {
+    state: 'new',
+    relay: config.relay ?? '',
+    ios: isIOS(),
+    standalone: isStandalone(),
+    push: pushSupported(),
+    gifs: Boolean(config.klipy),
+  };
   if (!window.indexedDB || !crypto?.subtle || typeof WebAssembly !== 'object') {
     return { ...info, state: 'unsupported' };
   }
@@ -168,7 +179,7 @@ async function startOnce() {
 }
 
 const api = {
-  /** Loads everything. Resolves to {state: new|locked|ready|busy|unsupported, relay, ios, standalone, push}. */
+  /** Loads everything. Resolves to {state: new|locked|ready|busy|unsupported, relay, ios, standalone, push, gifs}. */
   start() {
     started ??= startOnce();
     return guard(() => started);
@@ -221,6 +232,14 @@ const api = {
       await store.putPhoto(message.attachment.blob_id, photo.bytes);
       return message;
     });
+  },
+
+  /**
+   * GIFs or memes (`kind`: gifs or memes) from KLIPY: trending when `query`
+   * is empty. Resolves to {items: [{id, title, preview, send}], next}.
+   */
+  gifSearch(kind, query, page) {
+    return guard(() => searchGifs(config, kind, query, page));
   },
 
   /** A blob: URL for a photo: from this device's cache, else downloaded. */

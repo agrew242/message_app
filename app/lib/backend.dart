@@ -91,6 +91,17 @@ abstract class Backend {
 
   Future<ChatMessage> sendText(String chatId, String text);
 
+  /// Reacts to a message with an emoji, or with null takes our reaction
+  /// back. One per person per message.
+  Future<void> react(String chatId, String messageId, String? emoji);
+
+  /// Sends a GIF or meme from KLIPY, optionally answering a message.
+  Future<ChatMessage> sendGif(String chatId, Gif gif, {String? replyTo});
+
+  /// GIFs or memes from KLIPY: trending when `query` is empty. Pages start
+  /// at 1.
+  Future<GifPage> searchGifs(GifKind kind, String query, int page);
+
   /// Opens the photo picker and sends what was picked. Call it straight from
   /// a tap. Null if cancelled.
   Future<ChatMessage?> sendPhoto(String chatId);

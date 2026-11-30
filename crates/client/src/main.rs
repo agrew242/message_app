@@ -294,11 +294,16 @@ fn print_events(client: &Client, events: Vec<Event>) {
         match e {
             Event::Message(m) => {
                 let who = client.name_of(messenger_client::username_of(&m.sender));
-                match &m.attachment {
-                    Some(_) => println!("[{}] {who}: [photo] {}", short(&m.chat_id), m.body),
-                    None => println!("[{}] {who}: {}", short(&m.chat_id), m.body),
+                match (&m.attachment, &m.gif) {
+                    (Some(_), _) => println!("[{}] {who}: [photo] {}", short(&m.chat_id), m.body),
+                    (None, Some(gif)) => println!("[{}] {who}: [GIF] {}", short(&m.chat_id), gif.url),
+                    (None, None) => println!("[{}] {who}: {}", short(&m.chat_id), m.body),
                 }
             }
+            Event::Reaction { chat_id, by, emoji, .. } => match emoji {
+                Some(emoji) => println!("[{}] {} reacted {emoji}", short(&chat_id), client.name_of(&by)),
+                None => println!("[{}] {} took back a reaction", short(&chat_id), client.name_of(&by)),
+            },
             Event::JoinedChat { chat_id, by, members } => {
                 println!("[{}] {by} added you. Members: {}", short(&chat_id), members.join(", "))
             }
