@@ -310,6 +310,24 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   void typing(String chatId) => backend.sendTyping(chatId);
 
+  /// GIF and meme search is set up on this server.
+  bool get gifsEnabled => startInfo?.gifs ?? false;
+
+  /// Reacts with `emoji`, or with null takes our reaction back.
+  Future<void> react(String chatId, String messageId, String? emoji) async {
+    await backend.react(chatId, messageId, emoji);
+    _histories[chatId] = await backend.history(chatId);
+    _changed();
+  }
+
+  Future<void> sendGif(String chatId, Gif gif, {String? replyTo}) async {
+    final message = await backend.sendGif(chatId, gif, replyTo: replyTo);
+    _append(chatId, message);
+    await refresh();
+  }
+
+  Future<GifPage> searchGifs(GifKind kind, String query, int page) => backend.searchGifs(kind, query, page);
+
   Future<String> createChat(List<String> usernames) async {
     final chatId = await backend.createChat(usernames);
     await refresh();

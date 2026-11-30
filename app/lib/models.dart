@@ -25,6 +25,7 @@ class StartInfo {
     required this.ios,
     required this.standalone,
     required this.pushSupported,
+    this.gifs = false,
   });
 
   /// `new`, `locked`, `ready`, `busy` (open in another tab) or `unsupported`.
@@ -38,12 +39,16 @@ class StartInfo {
   final bool standalone;
   final bool pushSupported;
 
+  /// GIF and meme search is set up (the site has a KLIPY key).
+  final bool gifs;
+
   factory StartInfo.fromJson(Map<String, dynamic> j) => StartInfo(
         state: j['state'] as String? ?? 'new',
         relay: j['relay'] as String? ?? '',
         ios: j['ios'] as bool? ?? false,
         standalone: j['standalone'] as bool? ?? false,
         pushSupported: j['push'] as bool? ?? false,
+        gifs: j['gifs'] as bool? ?? false,
       );
 }
 
@@ -101,6 +106,113 @@ class Attachment {
   }
 }
 
+/// The servers KLIPY shows GIFs and memes from. The app loads GIFs from
+/// nowhere else (the encryption core enforces the same list), so a message
+/// can't make anyone's phone fetch an address of the sender's choosing.
+const gifHosts = {'static.klipy.com', 'static1.klipy.com', 'static2.klipy.com'};
+
+final _gifUrl = RegExp(r'^https://([^/]+)/');
+final _gifUrlChars = RegExp(r'^[\x21-\x7e]+$');
+final _gifUrlBadChars = RegExp(r'[\\"<>`{}|^]');
+
+/// Whether a GIF may be loaded from `url`: https, on one of [gifHosts].
+bool isGifUrl(String url) {
+  if (url.length > 1024 || !_gifUrlChars.hasMatch(url) || _gifUrlBadChars.hasMatch(url)) return false;
+  final host = _gifUrl.firstMatch(url)?.group(1);
+  return host != null && gifHosts.contains(host);
+}
+
+/// A GIF or meme on KLIPY's servers.
+class Gif {
+  Gif({required this.url, required this.width, required this.height, this.title});
+
+  final String url;
+  final int width;
+  final int height;
+
+  /// What it shows, for screen readers.
+  final String? title;
+
+  bool get safe => isGifUrl(url);
+
+  double get aspectRatio {
+    if (width <= 0 || height <= 0) return 1;
+    final ratio = width / height;
+    return ratio < 0.5 ? 0.5 : (ratio > 2.0 ? 2.0 : ratio);
+  }
+
+  factory Gif.fromJson(Map<String, dynamic> j) => Gif(
+        url: j['url'] as String? ?? '',
+        width: _int(j['width']),
+        height: _int(j['height']),
+        title: j['title'] as String?,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'url': url,
+        'width': width,
+        'height': height,
+        if (title != null && title!.isNotEmpty) 'title': title,
+      };
+}
+
+/// Someone's reaction to a message: at most one per person.
+class Reaction {
+  Reaction({required this.by, required this.emoji});
+
+  /// Their username.
+  final String by;
+  final String emoji;
+
+  factory Reaction.fromJson(Map<String, dynamic> j) =>
+      Reaction(by: j['by'] as String? ?? '', emoji: j['emoji'] as String? ?? '');
+}
+
+enum GifKind { gifs, memes }
+
+/// One result of a GIF or meme search: a small `preview` for the grid, and
+/// what to send.
+class GifItem {
+  GifItem({required this.id, required this.title, required this.preview, required this.send});
+
+  final String id;
+  final String title;
+  final Gif preview;
+  final Gif send;
+
+  factory GifItem.fromJson(Map<String, dynamic> j) {
+    final title = j['title'] as String? ?? '';
+    Gif rendition(Object? r) {
+      final g = Gif.fromJson(r as Map<String, dynamic>? ?? const {});
+      return Gif(url: g.url, width: g.width, height: g.height, title: title.isEmpty ? null : title);
+    }
+
+    return GifItem(
+      id: j['id'] as String? ?? '',
+      title: title,
+      preview: rendition(j['preview']),
+      send: rendition(j['send']),
+    );
+  }
+}
+
+class GifPage {
+  GifPage({required this.items, required this.next});
+
+  final List<GifItem> items;
+
+  /// The next page to ask for, or null at the end.
+  final int? next;
+
+  factory GifPage.fromJson(Map<String, dynamic> j) => GifPage(
+        items: (j['items'] as List<dynamic>? ?? const [])
+            .map((e) => GifItem.fromJson(e as Map<String, dynamic>))
+            .where((item) => item.preview.safe && item.send.safe)
+            .toList(),
+        next: (j['next'] as num?)?.toInt(),
+      );
+}
+
 /// A grey line in a chat: someone joined, a key changed, …
 class Notice {
   Notice(this.json);
@@ -127,6 +239,9 @@ class ChatMessage {
     required this.readBy,
     required this.read,
     required this.notice,
+    this.gif,
+    this.replyTo,
+    this.reactions = const [],
   });
 
   final String id;
@@ -145,6 +260,15 @@ class ChatMessage {
   final bool read;
   final Notice? notice;
 
+  /// A GIF or meme from KLIPY.
+  final Gif? gif;
+
+  /// The id of the message this one answers.
+  final String? replyTo;
+
+  /// People's reactions, oldest first, at most one each.
+  final List<Reaction> reactions;
+
   DateTime get time => DateTime.fromMillisecondsSinceEpoch(sentAtMs);
   String get senderUsername => usernameOf(sender);
   bool get isNotice => notice != null;
@@ -161,6 +285,11 @@ class ChatMessage {
         readBy: _strings(j['read_by']),
         read: j['read'] as bool? ?? true,
         notice: j['notice'] == null ? null : Notice(j['notice'] as Map<String, dynamic>),
+        gif: j['gif'] == null ? null : Gif.fromJson(j['gif'] as Map<String, dynamic>),
+        replyTo: j['reply_to'] as String?,
+        reactions: (j['reactions'] as List<dynamic>? ?? const [])
+            .map((e) => Reaction.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 

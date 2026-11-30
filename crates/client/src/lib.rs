@@ -17,8 +17,8 @@ use aes_gcm::{
 use anyhow::{anyhow, bail, Context, Result};
 pub use messenger_session::{
     device_of, open_attachment, username_of, Attachment, Body, ChatInfo, ChatMessage, ChatSummary, Contact, CoreError,
-    Engine, Event, HttpRequest, HttpResponse, ImageInfo, Notice, Platform, PushSubscription, ReceiptStatus, Session,
-    SessionError, Settings, StreamUpdate, VerifyOutcome,
+    Engine, Event, Gif, HttpRequest, HttpResponse, ImageInfo, Notice, Platform, PushSubscription, Reaction,
+    ReceiptStatus, Session, SessionError, Settings, StreamUpdate, VerifyOutcome,
 };
 use rand::RngCore;
 

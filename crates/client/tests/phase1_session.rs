@@ -1,6 +1,7 @@
 //! Phase 1 features end to end through the shared session and a real relay:
-//! names, receipts, photos, notices, verification, typing, and recovering
-//! from dropped connections and crashes in the middle of a Commit.
+//! names, receipts, photos, notices, verification, typing, reactions, GIFs,
+//! and recovering from dropped connections and crashes in the middle of a
+//! Commit.
 //!
 //! The test platform keeps "disk" in memory so a test can crash a device
 //! (drop it) and reopen it from exactly what it last saved, and it can cut
@@ -15,8 +16,8 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use messenger_client::{
-    now_ms, Event, HttpRequest, HttpResponse, ImageInfo, Notice, Platform, Session, SessionError, StreamUpdate,
-    VerifyOutcome,
+    now_ms, CoreError, Event, Gif, HttpRequest, HttpResponse, ImageInfo, Notice, Platform, Session, SessionError,
+    StreamUpdate, VerifyOutcome,
 };
 use messenger_relay::Relay;
 use tokio::net::TcpListener;
@@ -432,4 +433,77 @@ async fn live_updates_and_typing_through_the_session() {
     assert_eq!(next_update(&alice, &mut alice_ws).await, Some(StreamUpdate::Mail));
     assert_eq!(texts(&alice.sync().await.unwrap()), vec!["ping"]);
     assert!(alice.stream_url().starts_with("ws://") && alice.stream_url().ends_with("/v1/stream"));
+}
+
+#[tokio::test]
+async fn reactions_and_gifs_go_through_the_relay() {
+    let (_world, mut ppl) = people(&["alice", "bob"]).await;
+    let (mut bob, _) = ppl.pop().unwrap();
+    let (mut alice, _) = ppl.pop().unwrap();
+    let chat = alice.create_chat(&["bob"]).await.unwrap();
+    bob.sync().await.unwrap();
+    let hi = alice.send_text(&chat, "pizza friday?").await.unwrap();
+    bob.sync().await.unwrap();
+    alice.sync().await.unwrap();
+    let reactions = |d: &Device| {
+        d.engine()
+            .history(&chat)
+            .into_iter()
+            .find(|m| m.id == hi.id)
+            .unwrap()
+            .reactions
+    };
+
+    // Bob reacts. Alice sees it, and it's neither unread nor the latest message.
+    bob.react(&chat, &hi.id, Some("😍")).await.unwrap();
+    let events = alice.sync().await.unwrap();
+    no_drops(&events);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, Event::Reaction { by, emoji: Some(x), .. } if by == "bob" && x == "😍")));
+    assert_eq!(reactions(&alice).len(), 1);
+    assert_eq!(reactions(&bob), reactions(&alice));
+    assert_eq!(alice.chat_list()[0].unread, 0);
+    assert_eq!(alice.chat_list()[0].last.as_ref().unwrap().id, hi.id);
+
+    // He takes it back.
+    bob.react(&chat, &hi.id, None).await.unwrap();
+    alice.sync().await.unwrap();
+    assert!(reactions(&alice).is_empty());
+
+    // Not an emoji, or not a message: refused before anything is sent.
+    for (target, emoji) in [(hi.id.as_str(), "lol"), ("00ff", "👍")] {
+        let err = bob.react(&chat, target, Some(emoji)).await.unwrap_err();
+        assert!(matches!(err, SessionError::Core(CoreError::Invalid(_))), "{err}");
+    }
+
+    // A GIF answering alice's message.
+    let gif = Gif {
+        url: "https://static.klipy.com/ii/abc/yes.webp".into(),
+        width: 220,
+        height: 160,
+        title: Some("Yes!".into()),
+    };
+    let sent = bob.send_gif(&chat, gif.clone(), Some(&hi.id)).await.unwrap();
+    assert_eq!(sent.gif.as_ref(), Some(&gif));
+    let events = alice.sync().await.unwrap();
+    no_drops(&events);
+    let got = events
+        .iter()
+        .find_map(|e| match e {
+            Event::Message(m) => Some(m.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(got.gif.as_ref(), Some(&gif));
+    assert_eq!(got.reply_to.as_deref(), Some(hi.id.as_str()));
+    assert_eq!(alice.chat_list()[0].unread, 1);
+
+    // Only ever from KLIPY's servers.
+    let elsewhere = Gif {
+        url: "https://tracker.example/pixel.gif".into(),
+        ..gif
+    };
+    let err = bob.send_gif(&chat, elsewhere, None).await.unwrap_err();
+    assert!(matches!(err, SessionError::Core(CoreError::Invalid(_))), "{err}");
 }

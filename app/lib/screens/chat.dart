@@ -1,5 +1,5 @@
-// A conversation: bubbles, photos, grey notices, typing dots, and the
-// composer.
+// A conversation: bubbles, photos, GIFs, reactions, grey notices, typing
+// dots, and the composer.
 
 import 'dart:convert';
 import 'dart:typed_data';
@@ -13,6 +13,8 @@ import '../models.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'chat_info.dart';
+import 'gif_picker.dart';
+import 'reactions.dart';
 import 'verify.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -71,6 +73,16 @@ class _ChatScreenState extends State<ChatScreen> {
     sending.catchError((Object e) {
       if (mounted) showError(context, e);
     });
+  }
+
+  Future<void> _sendGif() async {
+    final gif = await showGifPicker(context);
+    if (gif == null || !mounted) return;
+    try {
+      await _state!.sendGif(widget.chatId, gif);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 
   void _openInfo() {
@@ -150,6 +162,7 @@ class _ChatScreenState extends State<ChatScreen> {
               sending: _sending,
               onSend: _send,
               onPhoto: _sendPhoto,
+              onGif: state.gifsEnabled ? _sendGif : null,
               onTyping: () => state.typing(widget.chatId),
             )
           else
@@ -185,8 +198,11 @@ class _NoticeRow extends _Row {
 }
 
 class _MessageRow extends _Row {
-  _MessageRow(this.message, {required this.first, required this.last, required this.status});
+  _MessageRow(this.message, {required this.first, required this.last, required this.status, this.replyTarget});
   final ChatMessage message;
+
+  /// The message this one answers, if it's still here.
+  final ChatMessage? replyTarget;
 
   /// First and last of a run from the same sender: shapes the corners.
   final bool first;
@@ -211,6 +227,7 @@ List<_Row> _rows(List<ChatMessage> history, String Function(String) nameOf, {req
   bool sameRun(ChatMessage a, ChatMessage? b) =>
       b != null && !b.isNotice && b.sender == a.sender && b.time.difference(a.time).abs() < _gap;
 
+  final byId = {for (final m in history) m.id: m};
   final rows = <_Row>[];
   ChatMessage? prev;
   for (var i = 0; i < history.length; i++) {
@@ -228,7 +245,13 @@ List<_Row> _rows(List<ChatMessage> history, String Function(String) nameOf, {req
           status = m.deliveredTo.isNotEmpty ? 'Delivered' : 'Sent';
         }
       }
-      rows.add(_MessageRow(m, first: !sameRun(m, prev), last: !sameRun(m, next), status: status));
+      rows.add(_MessageRow(
+        m,
+        first: !sameRun(m, prev),
+        last: !sameRun(m, next),
+        status: status,
+        replyTarget: m.replyTo == null ? null : byId[m.replyTo],
+      ));
     }
     prev = m;
   }
@@ -366,8 +389,21 @@ class _Bubble extends StatelessWidget {
 
     Widget content;
     final attachment = m.attachment;
+    final gif = m.gif;
     if (attachment != null) {
       content = _Photo(attachment: attachment, caption: m.body, radius: radius, outgoing: out);
+    } else if (gif != null) {
+      content = Semantics(
+        image: true,
+        label: (gif.title?.isNotEmpty ?? false) ? gif.title : 'GIF',
+        child: ClipRRect(
+          borderRadius: radius,
+          child: SizedBox(
+            width: 220,
+            child: AspectRatio(aspectRatio: gif.aspectRatio, child: GifImage(gif: gif)),
+          ),
+        ),
+      );
     } else {
       content = Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -386,6 +422,11 @@ class _Bubble extends StatelessWidget {
               padding: const EdgeInsets.only(left: 48, bottom: 2),
               child: Text(name, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
             ),
+          if (m.replyTo != null)
+            Padding(
+              padding: EdgeInsets.only(left: out ? 0 : 38, right: out ? 4 : 0, top: 4, bottom: 2),
+              child: ReplyQuote(reply: m, target: row.replyTarget, maxWidth: maxWidth),
+            ),
           Row(
             mainAxisAlignment: out ? MainAxisAlignment.end : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -396,10 +437,25 @@ class _Bubble extends StatelessWidget {
               ],
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: maxWidth),
-                child: Tooltip(message: clock(context, m.time), child: content),
+                child: Tooltip(
+                  message: clock(context, m.time),
+                  // A long press opens reactions; the time shows on hover
+                  // (and in the reactions sheet).
+                  triggerMode: TooltipTriggerMode.manual,
+                  child: GestureDetector(
+                    onLongPress: () => showMessageActions(context, m),
+                    onSecondaryTap: () => showMessageActions(context, m),
+                    child: content,
+                  ),
+                ),
               ),
             ],
           ),
+          if (m.reactions.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(left: out ? 0 : 46, right: out ? 8 : 0),
+              child: Transform.translate(offset: const Offset(0, -4), child: ReactionPill(message: m)),
+            ),
           if (row.status != null)
             Padding(
               padding: const EdgeInsets.only(top: 2, right: 4),
@@ -550,6 +606,7 @@ class _Composer extends StatelessWidget {
     required this.sending,
     required this.onSend,
     required this.onPhoto,
+    required this.onGif,
     required this.onTyping,
   });
 
@@ -558,6 +615,9 @@ class _Composer extends StatelessWidget {
   final bool sending;
   final VoidCallback onSend;
   final VoidCallback onPhoto;
+
+  /// Opens GIF and meme search; null when it isn't set up.
+  final VoidCallback? onGif;
   final VoidCallback onTyping;
 
   @override
@@ -575,6 +635,12 @@ class _Composer extends StatelessWidget {
               icon: const Icon(Icons.photo_outlined, color: messengerBlue),
               onPressed: sending ? null : onPhoto,
             ),
+            if (onGif != null)
+              IconButton(
+                tooltip: 'GIFs and memes',
+                icon: const Icon(Icons.gif_box_outlined, color: messengerBlue),
+                onPressed: sending ? null : onGif,
+              ),
             Expanded(
               child: TextField(
                 controller: controller,

@@ -11,7 +11,15 @@ import 'package:messenger/models.dart';
 const _bob = 'bob/b0b';
 const _alice = 'alice/a11ce';
 
-ChatMessage _msg(String id, String text, {bool outgoing = false, int minutesAgo = 5, Map<String, dynamic>? notice}) {
+ChatMessage _msg(
+  String id,
+  String text, {
+  bool outgoing = false,
+  int minutesAgo = 5,
+  Map<String, dynamic>? notice,
+  Gif? gif,
+  String? replyTo,
+}) {
   return ChatMessage.fromJson({
     'id': id,
     'chat_id': 'c1',
@@ -23,8 +31,28 @@ ChatMessage _msg(String id, String text, {bool outgoing = false, int minutesAgo 
     'read_by': <String>[],
     'read': outgoing,
     if (notice != null) 'notice': notice,
+    if (gif != null) 'gif': gif.toJson(),
+    if (replyTo != null) 'reply_to': replyTo,
   });
 }
+
+/// The same message with other reactions.
+ChatMessage _withReactions(ChatMessage m, List<Reaction> reactions) => ChatMessage(
+      id: m.id,
+      chatId: m.chatId,
+      sender: m.sender,
+      body: m.body,
+      attachment: m.attachment,
+      sentAtMs: m.sentAtMs,
+      outgoing: m.outgoing,
+      deliveredTo: m.deliveredTo,
+      readBy: m.readBy,
+      read: m.read,
+      notice: m.notice,
+      gif: m.gif,
+      replyTo: m.replyTo,
+      reactions: reactions,
+    );
 
 class FakeBackend implements Backend {
   FakeBackend({this.state = 'ready', this.pin});
@@ -40,8 +68,8 @@ class FakeBackend implements Backend {
   void emit(LiveUpdate update) => listener?.call(update);
 
   @override
-  Future<StartInfo> start() async =>
-      StartInfo(state: state, relay: 'https://relay.test', ios: false, standalone: false, pushSupported: true);
+  Future<StartInfo> start() async => StartInfo(
+      state: state, relay: 'https://relay.test', ios: false, standalone: false, pushSupported: true, gifs: true);
 
   @override
   Future<void> register({required String relay, required String invite, required String username}) async {
@@ -120,6 +148,36 @@ class FakeBackend implements Backend {
     final m = _msg('m${messages.length}', text, outgoing: true, minutesAgo: 0);
     messages.add(m);
     return m;
+  }
+
+  @override
+  Future<void> react(String chatId, String messageId, String? emoji) async {
+    calls.add('react $messageId ${emoji ?? '-'}');
+    final i = messages.indexWhere((m) => m.id == messageId);
+    final m = messages[i];
+    messages[i] = _withReactions(m, [
+      ...m.reactions.where((r) => r.by != 'alice'),
+      if (emoji != null) Reaction(by: 'alice', emoji: emoji),
+    ]);
+  }
+
+  @override
+  Future<ChatMessage> sendGif(String chatId, Gif gif, {String? replyTo}) async {
+    calls.add('gif ${gif.url}${replyTo == null ? '' : ' reply $replyTo'}');
+    final m = _msg('g${messages.length}', '', outgoing: true, minutesAgo: 0, gif: gif, replyTo: replyTo);
+    messages.add(m);
+    return m;
+  }
+
+  @override
+  Future<GifPage> searchGifs(GifKind kind, String query, int page) async {
+    calls.add('search ${kind.name} $query $page');
+    Gif rendition(String size) =>
+        Gif(url: 'https://static.klipy.com/ii/t/parrot-$size.webp', width: 200, height: 150, title: 'Party parrot');
+    return GifPage(
+      items: [GifItem(id: 'parrot', title: 'Party parrot', preview: rendition('sm'), send: rendition('md'))],
+      next: null,
+    );
   }
 
   @override
@@ -277,6 +335,73 @@ void main() {
     await tester.pump();
     expect(find.text('typing…'), findsOneWidget);
     expect(find.text('•••'), findsOneWidget);
+  });
+
+  testWidgets('long-press a message to react; tap the reactions to see who', (tester) async {
+    _phone(tester);
+    final backend = FakeBackend()..messages.add(_msg('m0', 'pizza friday?'));
+    await tester.pumpWidget(MessengerApp(backend: backend));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Bobby'));
+
+    await tester.longPress(find.text('pizza friday?'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('More emoji'), findsOneWidget);
+    await _tap(tester, find.byTooltip('React with ❤️'));
+    expect(backend.calls, contains('react m0 ❤️'));
+    expect(find.text('❤️'), findsOneWidget);
+
+    // Choosing it again takes it back; another emoji replaces it.
+    await tester.longPress(find.text('pizza friday?'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Take back ❤️'), findsOneWidget);
+    await _tap(tester, find.byTooltip('React with 😆'));
+    expect(backend.calls, contains('react m0 😆'));
+    expect(find.text('😆'), findsOneWidget);
+    expect(find.text('❤️'), findsNothing);
+
+    // Who reacted, and taking it back from there.
+    await _tap(tester, find.text('😆'));
+    expect(find.text('Reactions'), findsOneWidget);
+    expect(find.text('You'), findsOneWidget);
+    await _tap(tester, find.text('Tap to take it back'));
+    expect(backend.calls, contains('react m0 -'));
+    expect(find.text('😆'), findsNothing);
+  });
+
+  testWidgets('GIFs: search KLIPY, send one, or answer a message with one', (tester) async {
+    _phone(tester);
+    final backend = FakeBackend()..messages.add(_msg('m0', 'pizza friday?'));
+    await tester.pumpWidget(MessengerApp(backend: backend));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Bobby'));
+
+    await _tap(tester, find.byTooltip('GIFs and memes'));
+    expect(find.text('Search KLIPY'), findsOneWidget);
+    expect(backend.calls, contains('search gifs  1'));
+    await _tap(tester, find.bySemanticsLabel('Party parrot'));
+    expect(backend.calls, contains('gif https://static.klipy.com/ii/t/parrot-md.webp'));
+    expect(find.bySemanticsLabel('Party parrot'), findsOneWidget);
+
+    // Memes are one tap away.
+    await _tap(tester, find.byTooltip('GIFs and memes'));
+    await _tap(tester, find.text('Memes'));
+    expect(backend.calls, contains('search memes  1'));
+    await tester.enterText(find.widgetWithText(TextField, 'Search KLIPY'), 'mondays');
+    await tester.pump(const Duration(milliseconds: 600)); // the pause before searching
+    await tester.pumpAndSettle();
+    expect(backend.calls, contains('search memes mondays 1'));
+    await tester.tapAt(const Offset(20, 20)); // closes the sheet without sending
+    await tester.pumpAndSettle();
+
+    // From the long-press menu, as an answer to that message.
+    await tester.longPress(find.text('pizza friday?'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('React with a GIF or meme'));
+    // The picker's result, on top of the GIF already in the chat.
+    await _tap(tester, find.bySemanticsLabel('Party parrot').last);
+    expect(backend.calls, contains('gif https://static.klipy.com/ii/t/parrot-md.webp reply m0'));
+    expect(find.text('You replied to Bobby'), findsOneWidget);
   });
 
   testWidgets('a changed security code is announced', (tester) async {

@@ -24,9 +24,11 @@ import {
   GLUE_PAGE,
   axFind,
   chromePath,
+  field,
   glue,
   invoke,
   listen,
+  longPress,
   ok,
   press,
   serve,
@@ -289,6 +291,30 @@ async function endToEnd(browser, relayBin) {
       assert.deepEqual(theirs, mine);
     });
 
+    await test('e2e: reactions, and GIFs only from KLIPY', async () => {
+      const history = async (page) => JSON.parse(await invoke(page, 'history', chat));
+      const target = (await history(bob.page)).find((m) => m.body === secret);
+      await invoke(bob.page, 'react', chat, target.id, '🎉');
+      await waitForEvent(alice.page, 'reaction');
+      const theirs = (await history(alice.page)).find((m) => m.id === target.id);
+      assert.deepEqual(theirs.reactions, [{ by: 'bob', emoji: '🎉' }]);
+      const notEmoji = await glue(bob.page, 'invoke', 'react', JSON.stringify([chat, target.id, 'lol']));
+      assert.equal(notEmoji.kind, 'Invalid');
+
+      const gif = { url: 'https://static.klipy.com/ii/test/party.webp', width: 200, height: 150, title: 'Party' };
+      await invoke(bob.page, 'sendGif', chat, JSON.stringify(gif), target.id);
+      await alice.page.waitForFunction(
+        () => window.updates.some((u) => u.type === 'events' && u.events.some((e) => e.type === 'message' && e.gif)),
+        { timeout: 15000 },
+      );
+      const got = (await history(alice.page)).find((m) => m.gif);
+      assert.deepEqual(got.gif, gif);
+      assert.equal(got.reply_to, target.id);
+      const elsewhere = { ...gif, url: 'https://tracker.example/pixel.gif' };
+      const refused = await glue(bob.page, 'invoke', 'sendGif', JSON.stringify([chat, JSON.stringify(elsewhere), '']));
+      assert.equal(refused.kind, 'Invalid');
+    });
+
     await test('e2e: nothing readable at rest, and only one tab at a time', async () => {
       const raw = await alice.page.evaluate(
         () =>
@@ -374,7 +400,27 @@ async function uiEndToEnd(browser, relayBin, buildDir) {
   const extra = {};
   const { server, base } = await serve(resolve(buildDir), extra);
   const { relay, url, invite } = await startRelay(relayBin, dir, base);
-  extra['/config.json'] = JSON.stringify({ relay: url });
+  // GIF search goes to a stand-in for KLIPY on the test server. The GIF
+  // itself is a KLIPY address, as the app accepts no other.
+  extra['/config.json'] = JSON.stringify({ relay: url, klipy: 'test-key', klipyApi: `${base}/fake-klipy` });
+  extra['/fake-klipy/api/v1/test-key/gifs/trending'] = JSON.stringify({
+    result: true,
+    data: {
+      data: [
+        {
+          slug: 'party-parrot',
+          title: 'Party parrot',
+          file: {
+            md: { webp: { url: 'https://static.klipy.com/ii/test/party-md.webp', width: 220, height: 160 } },
+            sm: { webp: { url: 'https://static.klipy.com/ii/test/party-sm.webp', width: 110, height: 80 } },
+          },
+        },
+      ],
+      current_page: 1,
+      per_page: 24,
+      has_next: false,
+    },
+  });
   errorSourceDir = resolve(buildDir);
   try {
     const alice = await openPage(browser, `${base}/`);
@@ -435,6 +481,19 @@ async function uiEndToEnd(browser, relayBin, buildDir) {
       await press(bob.page, 'Send');
       await shows(alice.page, 'hi alice');
       await shows(alice.page, 'Seen');
+    });
+
+    await test('ui: long-press to react, and send a GIF', async () => {
+      const { handle } = await shows(alice.page, 'hi alice');
+      await longPress(alice.page, handle);
+      await press(alice.page, 'React with ❤️');
+      await shows(alice.page, '1 reaction');
+      await shows(bob.page, '1 reaction');
+
+      await press(alice.page, 'GIFs and memes');
+      await field(alice.page, 'Search KLIPY');
+      await press(alice.page, 'Party parrot');
+      await shows(bob.page, 'Party parrot');
     });
 
     await test('ui: no errors, nothing blocked', async () => {

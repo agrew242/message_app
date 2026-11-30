@@ -15,7 +15,7 @@ use std::rc::Rc;
 use futures_util::lock::Mutex;
 use js_sys::{Function, Object, Promise, Reflect, Uint8Array};
 use messenger_session::{
-    check_status, open_attachment, Attachment, CoreError, HttpRequest, HttpResponse, ImageInfo, Platform,
+    check_status, open_attachment, Attachment, CoreError, Gif, HttpRequest, HttpResponse, ImageInfo, Platform,
     PushSubscription, Session, SessionError, Settings, VerifyOutcome,
 };
 use serde::{de::DeserializeOwned, Serialize};
@@ -134,7 +134,7 @@ async fn js_fetch(req: HttpRequest) -> Result<HttpResponse, String> {
 fn js_error(e: SessionError) -> JsValue {
     let name = match &e {
         SessionError::Offline(_) => "Offline",
-        SessionError::Invalid(_) => "Invalid",
+        SessionError::Invalid(_) | SessionError::Core(CoreError::Invalid(_)) => "Invalid",
         SessionError::Relay { .. } => "Relay",
         SessionError::Storage(_) => "Storage",
         SessionError::TooManyConflicts => "Busy",
@@ -334,6 +334,28 @@ impl Messenger {
     #[wasm_bindgen(js_name = sendText)]
     pub fn send_text(&self, chat_id: String, text: String) -> Promise {
         op!(self, |s| json(&s.send_text(&chat_id, &text).await.map_err(js_error)?))
+    }
+
+    /// Reacts to a message with an emoji, or with `""` takes the reaction
+    /// back. One per person per message.
+    pub fn react(&self, chat_id: String, message_id: String, emoji: String) -> Promise {
+        op!(self, |s| {
+            let emoji = (!emoji.is_empty()).then_some(emoji.as_str());
+            s.react(&chat_id, &message_id, emoji).await.map_err(js_error)?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Sends a GIF or meme from KLIPY. `gif_json`: `{url, width, height,
+    /// title?}`; `reply_to`: the id of the message it answers, or `""`.
+    /// Resolves to the sent message, as JSON.
+    #[wasm_bindgen(js_name = sendGif)]
+    pub fn send_gif(&self, chat_id: String, gif_json: String, reply_to: String) -> Promise {
+        op!(self, |s| {
+            let gif: Gif = parse(&gif_json)?;
+            let reply_to = (!reply_to.is_empty()).then_some(reply_to.as_str());
+            json(&s.send_gif(&chat_id, gif, reply_to).await.map_err(js_error)?)
+        })
     }
 
     /// `info_json`: `{mime, width?, height?, thumbnail?, caption?}`.

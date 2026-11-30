@@ -116,7 +116,56 @@ String preview(ChatMessage? last, String me, String Function(String username) na
   if (last.isNotice) return noticeText(last, me, nameOf);
   final who = last.outgoing ? 'You: ' : (group ? '${nameOf(last.senderUsername)}: ' : '');
   if (last.attachment != null) return '${who}sent a photo';
+  if (last.gif != null) return '${who}sent a GIF';
   return '$who${last.body.replaceAll('\n', ' ')}';
+}
+
+/// What a message says, in a few words: for "replied to" lines.
+String snippet(ChatMessage m) {
+  if (m.attachment != null) return m.body.isEmpty ? 'a photo' : m.body.replaceAll('\n', ' ');
+  if (m.gif != null) return 'a GIF';
+  return m.body.replaceAll('\n', ' ');
+}
+
+/// The reactions anyone can pick with one tap, as on Messenger.
+const quickReactions = ['❤️', '😆', '😮', '😢', '😡', '👍'];
+
+/// Every other emoji on offer, by kind.
+const emojiGroups = <(String, List<String>)>[
+  ('Smileys', [
+    '😀', '😃', '😄', '😁', '😆', '😅', '🤣', '😂', '🙂', '🙃', '😉', '😊', '😇', '🥰', '😍', '🤩', //
+    '😘', '😗', '😚', '😋', '😛', '😜', '🤪', '😝', '🤑', '🤗', '🤭', '🤫', '🤔', '🤐', '🤨', '😐', //
+    '😑', '😶', '😏', '😒', '🙄', '😬', '😮‍💨', '🤥', '😌', '😔', '😪', '🤤', '😴', '😷', '🤒', '🤕', //
+    '🤢', '🤮', '🥵', '🥶', '🥴', '😵', '🤯', '🤠', '🥳', '😎', '🤓', '🧐', '😕', '😟', '🙁', '😮', //
+    '😯', '😲', '😳', '🥺', '🥹', '😦', '😧', '😨', '😰', '😥', '😢', '😭', '😱', '😖', '😣', '😞', //
+    '😓', '😩', '😫', '🥱', '😤', '😡', '😠', '🤬', '😈', '💀', '☠️', '💩', '🤡', '👻', '👽', '🤖', //
+  ]),
+  ('Hearts', [
+    '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '❤️‍🔥', '💕', '💞', '💓', '💗', '💖', //
+    '💘', '💝', '💯', '💢', '💥', '💫', '💦', '💨', //
+  ]),
+  ('Hands', [
+    '👍', '👎', '👌', '🤌', '✌️', '🤞', '🤟', '🤘', '🤙', '👈', '👉', '👆', '👇', '☝️', '👋', '🤚', //
+    '✋', '🖖', '👏', '🙌', '🫶', '👐', '🤲', '🤝', '🙏', '✍️', '💪', '🫡', '🤷', '🙋', '🙈', '🙉', //
+    '🙊', //
+  ]),
+  ('Fun', [
+    '🎉', '🎊', '🎂', '🎁', '🎈', '✨', '🔥', '⭐', '🌟', '🏆', '🥇', '⚽', '🏀', '🎮', '🎵', '🎶', //
+    '🍕', '🍔', '🍟', '🌮', '🍣', '🍩', '🍪', '🍿', '☕', '🍺', '🍻', '🥂', '🍷', '🍾', '🌈', '☀️', //
+    '🌙', '⚡', '❄️', '🌊', '🌹', '🌸', '🌻', '🍀', '🐶', '🐱', '🐻', '🐼', '🦊', '🐸', '🐵', '🦄', //
+    '🐝', '🦋', '🐢', '🐍', '🐙', '🦈', '🚀', '✈️', '🚗', '🏠', '⏰', '💡', '📸', '💰', '🎯', '🧠', //
+    '👀', '💤', '✅', '❌', '❓', '❗', '⚠️', '🆗', //
+  ]),
+];
+
+/// Reactions to show under a message: each emoji once, with how many
+/// people chose it, in the order they first appeared.
+List<(String, int)> reactionCounts(List<Reaction> reactions) {
+  final counts = <String, int>{};
+  for (final r in reactions) {
+    counts[r.emoji] = (counts[r.emoji] ?? 0) + 1;
+  }
+  return [for (final e in counts.entries) (e.key, e.value)];
 }
 
 /// 60 digits as three lines of four groups.
