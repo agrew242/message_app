@@ -448,7 +448,9 @@ class _Bubble extends StatelessWidget {
                   // a "button" to screen readers.
                   child: GestureDetector(
                     onLongPress: () => showMessageActions(context, m),
-                    child: content,
+                    // Each bubble is its own node, so screen readers (and
+                    // the browser tests) find just the message.
+                    child: Semantics(container: true, child: content),
                   ),
                 ),
               ),
