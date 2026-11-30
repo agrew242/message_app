@@ -444,9 +444,10 @@ class _Bubble extends StatelessWidget {
                   // A long press opens reactions; the time shows on hover
                   // (and in the reactions sheet).
                   triggerMode: TooltipTriggerMode.manual,
+                  // Long press only: a tap handler would make every message
+                  // a "button" to screen readers.
                   child: GestureDetector(
                     onLongPress: () => showMessageActions(context, m),
-                    onSecondaryTap: () => showMessageActions(context, m),
                     child: content,
                   ),
                 ),
