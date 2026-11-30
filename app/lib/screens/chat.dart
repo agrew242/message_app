@@ -394,6 +394,8 @@ class _Bubble extends StatelessWidget {
       content = _Photo(attachment: attachment, caption: m.body, radius: radius, outgoing: out);
     } else if (gif != null) {
       content = Semantics(
+        // Its own node, so a screen reader says what the GIF shows by itself.
+        container: true,
         image: true,
         label: (gif.title?.isNotEmpty ?? false) ? gif.title : 'GIF',
         child: ClipRRect(

@@ -226,6 +226,7 @@ class ReactionPill extends StatelessWidget {
     final total = message.reactions.length;
     final emojis = counts.take(3).map((c) => c.$1).join();
     return Semantics(
+      container: true,
       button: true,
       label: '${total == 1 ? '1 reaction' : '$total reactions'}: ${counts.map((c) => c.$1).join(' ')}',
       excludeSemantics: true,
