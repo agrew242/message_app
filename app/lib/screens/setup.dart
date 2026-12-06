@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../backend.dart';
-import '../format.dart';
+import '../widgets.dart';
 
 final _usernamePattern = RegExp(r'^[a-z0-9_.-]{3,32}$');
 
@@ -87,15 +87,13 @@ class _SetupScreenState extends State<SetupScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Center(
-                      child: CircleAvatar(
-                        radius: 36,
-                        backgroundColor: messengerBlue,
-                        child: Icon(Icons.lock_rounded, color: Colors.white, size: 36),
-                      ),
+                    const Center(child: BrandBadge(icon: Icons.lock_rounded)),
+                    const SizedBox(height: 24),
+                    Text(
+                      'Welcome to Messenger',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
                     ),
-                    const SizedBox(height: 20),
-                    Text('Welcome to Messenger', textAlign: TextAlign.center, style: theme.textTheme.headlineSmall),
                     const SizedBox(height: 8),
                     Text(
                       'Everything you send here is end-to-end encrypted: only the people in a chat can read it. '

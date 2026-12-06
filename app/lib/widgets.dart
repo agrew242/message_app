@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'app.dart';
 import 'backend.dart';
 import 'format.dart';
+import 'palette.dart';
 
 class Avatar extends StatelessWidget {
   const Avatar({super.key, required this.name, required this.seed, this.size = 40, this.verified = false});
@@ -26,7 +27,7 @@ class Avatar extends StatelessWidget {
       decoration: BoxDecoration(color: avatarColor(seed), shape: BoxShape.circle),
       child: Text(
         initials(name),
-        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: size * 0.38),
+        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: size * 0.38),
       ),
     );
     if (!verified) return circle;
@@ -40,10 +41,51 @@ class Avatar extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.all(1.5),
             decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, shape: BoxShape.circle),
-            child: Icon(Icons.verified_user, size: size * 0.36, color: Colors.green.shade600),
+            child: Icon(Icons.verified_user, size: size * 0.36, color: leaf),
           ),
         ),
       ],
+    );
+  }
+}
+
+/// A small rounded square with a colored icon, at the start of a list row.
+class IconTile extends StatelessWidget {
+  const IconTile(this.icon, this.tint, {super.key});
+
+  final IconData icon;
+  final Tint tint;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Theme.of(context).brightness;
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(color: tint.background(b), borderRadius: BorderRadius.circular(10)),
+      child: Icon(icon, size: 20, color: tint.icon(b)),
+    );
+  }
+}
+
+/// The app's badge: an icon on a coral-to-raspberry circle.
+class BrandBadge extends StatelessWidget {
+  const BrandBadge({super.key, required this.icon, this.size = 80});
+
+  final IconData icon;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: sentGradient(Theme.of(context).brightness),
+        boxShadow: [BoxShadow(color: coral.withValues(alpha: 0.3), blurRadius: 18, offset: const Offset(0, 6))],
+      ),
+      child: Icon(icon, color: Colors.white, size: size * 0.46),
     );
   }
 }

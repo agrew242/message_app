@@ -5,7 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'backend.dart';
-import 'format.dart';
+import 'palette.dart';
 import 'screens/chats.dart';
 import 'screens/setup.dart';
 import 'screens/unlock.dart';
@@ -72,12 +72,71 @@ class AppScope extends InheritedNotifier<AppState> {
 }
 
 ThemeData buildTheme(Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(seedColor: messengerBlue, brightness: brightness);
+  final dark = brightness == Brightness.dark;
+  final scheme = ColorScheme.fromSeed(seedColor: coral, brightness: brightness).copyWith(
+    primary: dark ? coralLight : coral,
+    onPrimary: dark ? const Color(0xFF3A1206) : Colors.white,
+    surface: dark ? night : cream,
+    onSurface: dark ? const Color(0xFFF5EDE8) : ink,
+    onSurfaceVariant: dark ? const Color(0xFFCDBFB6) : inkSoft,
+    surfaceContainerHighest: dark ? const Color(0xFF3A302B) : peach,
+    secondaryContainer: dark ? const Color(0xFF4A3A10) : const Color(0xFFFFF0C2),
+    onSecondaryContainer: dark ? const Color(0xFFFFE08A) : const Color(0xFF5C3D00),
+  );
+  const font = 'Nunito';
+  const buttonText = TextStyle(fontFamily: font, fontSize: 16, fontWeight: FontWeight.w700);
+  final field = OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none);
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
-    appBarTheme: const AppBarTheme(centerTitle: false, scrolledUnderElevation: 0.5),
-    inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
+    fontFamily: font,
+    scaffoldBackgroundColor: scheme.surface,
+    appBarTheme: AppBarTheme(
+      centerTitle: false,
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0.5,
+      titleTextStyle: TextStyle(fontFamily: font, fontSize: 20, fontWeight: FontWeight.w700, color: scheme.onSurface),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        shape: const StadiumBorder(),
+        minimumSize: const Size(64, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        textStyle: buttonText,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        shape: const StadiumBorder(),
+        minimumSize: const Size(64, 48),
+        side: BorderSide(color: scheme.primary, width: 1.5),
+        textStyle: buttonText,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(textStyle: buttonText.copyWith(fontSize: 15)),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: scheme.surfaceContainerHighest,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: field,
+      enabledBorder: field,
+      focusedBorder: field.copyWith(borderSide: BorderSide(color: scheme.primary, width: 2)),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: dark ? nightRaised : Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    popupMenuTheme: PopupMenuThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+    badgeTheme: BadgeThemeData(backgroundColor: scheme.primary, textColor: scheme.onPrimary),
+    listTileTheme: const ListTileThemeData(contentPadding: EdgeInsets.symmetric(horizontal: 20)),
+    dividerTheme: DividerThemeData(color: scheme.outlineVariant.withValues(alpha: 0.6), indent: 20, endIndent: 20),
   );
 }
 

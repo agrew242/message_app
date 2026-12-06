@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../format.dart';
 import '../models.dart';
+import '../palette.dart';
 import '../widgets.dart';
 import 'chat.dart';
 import 'new_chat.dart';
@@ -40,7 +41,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
             child: Tooltip(message: 'Settings', child: Avatar(name: me.name, seed: me.username)),
           ),
         ),
-        title: const Text('Chats', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Chats', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
         actions: [
           IconButton(
             tooltip: 'Invite a friend',
@@ -124,14 +125,14 @@ class _ChatTile extends StatelessWidget {
         chat.title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontWeight: unread ? FontWeight.bold : FontWeight.w500),
+        style: TextStyle(fontSize: 16, fontWeight: unread ? FontWeight.w800 : FontWeight.w700),
       ),
       subtitle: Text(
         chat.active ? subtitle : "You're no longer in this chat",
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontWeight: unread ? FontWeight.w600 : FontWeight.normal,
+          fontWeight: unread ? FontWeight.w700 : FontWeight.normal,
           color: unread ? theme.colorScheme.onSurface : theme.colorScheme.onSurfaceVariant,
           fontStyle: typing.isNotEmpty ? FontStyle.italic : FontStyle.normal,
         ),
@@ -142,11 +143,12 @@ class _ChatTile extends StatelessWidget {
         children: [
           if (last != null)
             Text(shortTime(context, last.time), style: theme.textTheme.bodySmall?.copyWith(
-                  color: unread ? messengerBlue : theme.colorScheme.onSurfaceVariant,
+                  color: unread ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+                  fontWeight: unread ? FontWeight.w700 : null,
                 )),
           if (unread) ...[
             const SizedBox(height: 4),
-            Badge(label: Text('${chat.unread}'), backgroundColor: messengerBlue),
+            Badge(label: Text('${chat.unread}')),
           ],
         ],
       ),
@@ -166,15 +168,21 @@ class _Empty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.forum_outlined, size: 64, color: theme.colorScheme.outline),
-            const SizedBox(height: 16),
-            Text('No chats yet', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            const Text(
-              'Invite a friend with the button above, then start a chat with them.',
-              textAlign: TextAlign.center,
+            Container(
+              width: 112,
+              height: 112,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: sunny.withValues(alpha: 0.35)),
+              child: Icon(Icons.waving_hand_rounded, size: 52, color: theme.colorScheme.primary),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
+            Text('No chats yet', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Text(
+              'Invite a friend to get started. Once they join, start a chat and say hi!',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 24),
             FilledButton.icon(
               icon: const Icon(Icons.person_add_alt_1_outlined),
               label: const Text('Invite a friend'),

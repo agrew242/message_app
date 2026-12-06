@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../palette.dart';
 import '../widgets.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -134,22 +135,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 16),
           Center(child: Avatar(name: me.name, seed: me.username, size: 80)),
           const SizedBox(height: 12),
-          Text(me.name, textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
-          Text('@${me.username}', textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
+          Text(me.name, textAlign: TextAlign.center, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          Text(
+            '@${me.username}',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
           const SizedBox(height: 16),
           ListTile(
-            leading: const Icon(Icons.badge_outlined),
+            leading: const IconTile(Icons.badge_outlined, tintSky),
             title: const Text('Name'),
             subtitle: Text(me.name),
             onTap: _editName,
           ),
           ListTile(
-            leading: const Icon(Icons.person_add_alt_1_outlined),
+            leading: const IconTile(Icons.person_add_alt_1_outlined, tintCoral),
             title: const Text('Invite a friend'),
             onTap: () => showInviteDialog(context),
           ),
           ListTile(
-            leading: const Icon(Icons.qr_code_2),
+            leading: const IconTile(Icons.qr_code_2, tintLavender),
             title: const Text('Your verification code'),
             subtitle: const Text('Friends scan it to make sure they reach the real you'),
             onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const _MyCodeScreen())),
@@ -176,7 +181,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 trailing = FilledButton.tonal(onPressed: _enablePush, child: const Text('Turn on'));
               }
               return ListTile(
-                leading: const Icon(Icons.notifications_outlined),
+                leading: const IconTile(Icons.notifications_outlined, tintSunny),
                 title: const Text('Notifications'),
                 subtitle: Text(subtitle),
                 trailing: trailing,
@@ -184,7 +189,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           SwitchListTile(
-            secondary: const Icon(Icons.done_all),
+            secondary: const IconTile(Icons.done_all, tintMint),
             title: const Text('Read receipts'),
             subtitle: const Text("Let people see when you've read their messages"),
             value: me.readReceipts,
@@ -201,7 +206,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             builder: (context, snapshot) {
               final hasPin = snapshot.data;
               return ListTile(
-                leading: const Icon(Icons.pin_outlined),
+                leading: const IconTile(Icons.pin_outlined, tintPink),
                 title: const Text('App PIN'),
                 subtitle: Text(hasPin == null
                     ? '…'
@@ -214,18 +219,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const Divider(),
           ListTile(
-            leading: const Icon(Icons.dns_outlined),
+            leading: const IconTile(Icons.dns_outlined, tintGray),
             title: const Text('Server'),
             subtitle: Text(me.relayUrl),
           ),
           ListTile(
-            leading: const Icon(Icons.smartphone),
+            leading: const IconTile(Icons.smartphone, tintGray),
             title: const Text('This device'),
             subtitle: Text(me.identity),
             onLongPress: () => Clipboard.setData(ClipboardData(text: me.identity)),
           ),
           ListTile(
-            leading: Icon(Icons.delete_forever_outlined, color: theme.colorScheme.error),
+            leading: const IconTile(Icons.delete_forever_outlined, tintDanger),
             title: Text('Delete account from this device', style: TextStyle(color: theme.colorScheme.error)),
             onTap: _wipe,
           ),

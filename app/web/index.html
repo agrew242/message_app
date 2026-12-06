@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Private, end-to-end encrypted messages for you and your friends.">
-  <meta name="theme-color" content="#0084ff">
+  <meta name="theme-color" content="#fff9f2">
   <meta name="referrer" content="no-referrer">
   <!-- Only this site's own code may run. Connections may go to the relay
        (any https/wss address, set in config.json) and, for Flutter's
@@ -23,9 +23,13 @@
 
   <title>Messenger</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #fff; }
+    html, body { margin: 0; height: 100%; background: #fff9f2; }
     #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-               font: 15px system-ui, -apple-system, sans-serif; color: #65676b; }
+               font: 15px system-ui, -apple-system, sans-serif; color: #6e5e55; }
+    @media (prefers-color-scheme: dark) {
+      html, body { background: #1c1714; }
+      #loading { color: #cdbfb6; }
+    }
   </style>
 </head>
 <body>

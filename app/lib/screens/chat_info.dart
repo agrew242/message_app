@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../models.dart';
+import '../palette.dart';
 import '../widgets.dart';
 import 'verify.dart';
 
@@ -65,7 +66,7 @@ class ChatInfoScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          Text(chat.title, textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
+          Text(chat.title, textAlign: TextAlign.center, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
           Text(
             'Messages and photos here are end-to-end encrypted.',
@@ -75,7 +76,7 @@ class ChatInfoScreen extends StatelessWidget {
           const SizedBox(height: 16),
           if (chat.active)
             ListTile(
-              leading: const Icon(Icons.person_add_alt_1_outlined),
+              leading: const IconTile(Icons.person_add_alt_1_outlined, tintCoral),
               title: const Text('Add people'),
               onTap: () => _addPeople(context),
             ),
@@ -136,13 +137,13 @@ class ChatInfoScreen extends StatelessWidget {
           const Divider(),
           if (chat.active)
             ListTile(
-              leading: const Icon(Icons.key_outlined),
+              leading: const IconTile(Icons.key_outlined, tintLavender),
               title: const Text('Change encryption keys'),
               subtitle: const Text('Worth doing if you think one of your devices was lost or looked at.'),
               onTap: () => _run(context, () => state.rotateKeys(chatId), done: 'New keys in place'),
             ),
           ListTile(
-            leading: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+            leading: const IconTile(Icons.delete_outline, tintDanger),
             title: Text('Delete chat from this device', style: TextStyle(color: theme.colorScheme.error)),
             onTap: () async {
               final ok = await confirm(

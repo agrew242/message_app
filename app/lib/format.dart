@@ -5,8 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'models.dart';
-
-const messengerBlue = Color(0xFF0084FF);
+import 'palette.dart';
 
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -47,24 +46,12 @@ String initials(String name) {
   return (first + second).toUpperCase();
 }
 
-const _avatarColors = [
-  Color(0xFF0084FF),
-  Color(0xFF44BEC7),
-  Color(0xFFFFC300),
-  Color(0xFFFA3C4C),
-  Color(0xFFD696BB),
-  Color(0xFF7646FF),
-  Color(0xFF20CEF5),
-  Color(0xFF13CF13),
-  Color(0xFFFF7E29),
-];
-
 Color avatarColor(String seed) {
   var h = 0;
   for (final c in seed.codeUnits) {
     h = (h * 31 + c) & 0x7fffffff;
   }
-  return _avatarColors[h % _avatarColors.length];
+  return avatarColors[h % avatarColors.length];
 }
 
 /// "Bob", "Bob and Carol", "Bob, Carol and 2 others".

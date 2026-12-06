@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../app.dart';
 import '../format.dart';
 import '../models.dart';
+import '../palette.dart';
 import '../widgets.dart';
 
 class VerifyScreen extends StatefulWidget {
@@ -39,7 +40,7 @@ class _VerifyScreenState extends State<VerifyScreen> {
         builder: (context) => AlertDialog(
           icon: Icon(
             result == VerifyResult.verified ? Icons.verified_user : Icons.warning_amber_rounded,
-            color: result == VerifyResult.verified ? Colors.green.shade600 : Theme.of(context).colorScheme.error,
+            color: result == VerifyResult.verified ? leaf : Theme.of(context).colorScheme.error,
             size: 40,
           ),
           title: Text(result == VerifyResult.verified ? '$name is verified' : "The codes don't match"),
@@ -94,10 +95,13 @@ class _VerifyScreenState extends State<VerifyScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(
+                color: tintMint.background(theme.brightness),
+                borderRadius: BorderRadius.circular(16),
+              ),
               child: Row(
                 children: [
-                  Icon(Icons.verified_user, color: Colors.green.shade600),
+                  Icon(Icons.verified_user, color: tintMint.icon(theme.brightness)),
                   const SizedBox(width: 12),
                   Expanded(child: Text('You verified $name.')),
                 ],

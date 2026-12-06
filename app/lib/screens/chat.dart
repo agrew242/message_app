@@ -10,6 +10,7 @@ import '../app.dart';
 import '../backend.dart';
 import '../format.dart';
 import '../models.dart';
+import '../palette.dart';
 import '../state.dart';
 import '../widgets.dart';
 import 'chat_info.dart';
@@ -351,10 +352,9 @@ class _Bubble extends StatelessWidget {
     final theme = Theme.of(context);
     final m = row.message;
     final out = m.outgoing;
-    final dark = theme.brightness == Brightness.dark;
-    final background = out ? messengerBlue : (dark ? const Color(0xFF3A3B3C) : const Color(0xFFF0F2F5));
+    final brightness = theme.brightness;
     final foreground = out ? Colors.white : theme.colorScheme.onSurface;
-    const big = Radius.circular(18), small = Radius.circular(4);
+    const big = Radius.circular(20), small = Radius.circular(6);
     final radius = BorderRadius.only(
       topLeft: !out && !row.first ? small : big,
       bottomLeft: !out && !row.last ? small : big,
@@ -370,9 +370,14 @@ class _Bubble extends StatelessWidget {
       content = _Photo(attachment: attachment, caption: m.body, radius: radius, outgoing: out);
     } else {
       content = Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(color: background, borderRadius: radius),
-        child: Text(m.body, style: TextStyle(color: foreground, fontSize: 16)),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          gradient: out ? sentGradient(brightness) : null,
+          color: out ? null : receivedBubble(brightness),
+          borderRadius: radius,
+          boxShadow: out || brightness == Brightness.dark ? null : softShadow,
+        ),
+        child: Text(m.body, style: TextStyle(color: foreground, fontSize: 16, height: 1.3)),
       );
     }
 
@@ -518,7 +523,7 @@ class _TypingBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
+    final brightness = theme.brightness;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Row(
@@ -528,10 +533,11 @@ class _TypingBubble extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
-              color: dark ? const Color(0xFF3A3B3C) : const Color(0xFFF0F2F5),
-              borderRadius: BorderRadius.circular(18),
+              color: receivedBubble(brightness),
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: brightness == Brightness.dark ? null : softShadow,
             ),
-            child: Text('•••', style: TextStyle(color: theme.colorScheme.onSurfaceVariant, letterSpacing: 2)),
+            child: Text('•••', style: TextStyle(color: theme.colorScheme.primary, letterSpacing: 2)),
           ),
         ],
       ),
@@ -563,16 +569,17 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final pill = OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none);
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+        padding: const EdgeInsets.fromLTRB(4, 8, 8, 10),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             IconButton(
               tooltip: 'Send a photo',
-              icon: const Icon(Icons.photo_outlined, color: messengerBlue),
+              icon: Icon(Icons.add_photo_alternate_outlined, color: theme.colorScheme.primary),
               onPressed: sending ? null : onPhoto,
             ),
             Expanded(
@@ -590,18 +597,22 @@ class _Composer extends StatelessWidget {
                   isDense: true,
                   filled: true,
                   fillColor: theme.colorScheme.surfaceContainerHighest,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                  border: pill,
+                  enabledBorder: pill,
+                  focusedBorder: pill.copyWith(borderSide: BorderSide(color: theme.colorScheme.primary, width: 1.5)),
                 ),
               ),
             ),
             ListenableBuilder(
               listenable: controller,
-              builder: (context, _) => IconButton(
-                tooltip: 'Send',
-                icon: const Icon(Icons.send_rounded),
-                color: messengerBlue,
-                onPressed: sending || controller.text.trim().isEmpty ? null : onSend,
+              builder: (context, _) => Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: IconButton.filled(
+                  tooltip: 'Send',
+                  icon: const Icon(Icons.send_rounded, size: 20),
+                  onPressed: sending || controller.text.trim().isEmpty ? null : onSend,
+                ),
               ),
             ),
           ],

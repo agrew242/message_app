@@ -76,9 +76,13 @@ class _UnlockScreenState extends State<UnlockScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(Icons.lock_outline, size: 48, color: theme.colorScheme.primary),
-                  const SizedBox(height: 16),
-                  Text('Enter your PIN', textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
+                  const Center(child: BrandBadge(icon: Icons.lock_rounded, size: 72)),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Enter your PIN',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                  ),
                   const SizedBox(height: 24),
                   TextField(
                     controller: _pin,

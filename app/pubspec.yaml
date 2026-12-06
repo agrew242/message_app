@@ -18,3 +18,17 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Nunito, a rounded typeface (SIL Open Font License, see fonts/Nunito-OFL.txt),
+  # cut into static weights from Google Fonts' variable font.
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: fonts/Nunito-Regular.ttf
+        - asset: fonts/Nunito-Medium.ttf
+          weight: 500
+        - asset: fonts/Nunito-SemiBold.ttf
+          weight: 600
+        - asset: fonts/Nunito-Bold.ttf
+          weight: 700
+        - asset: fonts/Nunito-ExtraBold.ttf
+          weight: 800
